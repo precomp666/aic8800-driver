@@ -7,6 +7,7 @@
  */
 #include "rwnx_utils.h"
 #include "rwnx_defs.h"
+#include "rwnx_main.h"
 #include "rwnx_rx.h"
 #include "rwnx_tx.h"
 #include "rwnx_msg_rx.h"
@@ -19,6 +20,7 @@ extern int get_testmode(void);
 extern void get_fw_path(char* fw_path);
 extern int testmode;
 extern char aic_fw_path[200];
+extern char aic_fw_path_override[200];
 
 int rwnx_init_aic(struct rwnx_hw *rwnx_hw)
 {
@@ -32,8 +34,12 @@ int rwnx_init_aic(struct rwnx_hw *rwnx_hw)
 
 	testmode = get_testmode();
 	memset(aic_fw_path, 0, 200);
-	get_fw_path(aic_fw_path);
-	
+	if (strlen(aic_fw_path_override) > 0) {
+		memcpy(aic_fw_path, aic_fw_path_override, strlen(aic_fw_path_override));
+	} else {
+		get_fw_path(aic_fw_path);
+	}
+
     return 0;
 }
 

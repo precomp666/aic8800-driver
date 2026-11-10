@@ -11,7 +11,10 @@
 #ifndef _RWNX_PLATFORM_H_
 #define _RWNX_PLATFORM_H_
 
+/* kernel.h not sprintf.h: sprintf.h absent on 6.0, kernel.h declares scnprintf there */
+#include <linux/kernel.h>
 #include <linux/pci.h>
+#include <linux/string.h>
 #include "lmac_msg.h"
 
 
@@ -34,8 +37,20 @@
 #endif
 
 #define RWNX_FCU_FW_NAME                "fcuram.bin"
+#if (defined(CONFIG_DPD) && !defined(CONFIG_FORCE_DPD_CALIB))
+#define FW_DPDRESULT_NAME_8800DC        "aic_dpdresult_lite_8800dc.bin"
+#endif
 
+#define POWER_LEVEL_INVALID_VAL     (127)
 
+enum {
+    FW_NORMAL_MODE          = 0,
+    FW_RFTEST_MODE          = 1,
+    FW_BLE_SCAN_WAKEUP_MODE = 2,
+    FW_M2D_OTA_MODE         = 3,
+    FW_DPDCALIB_MODE        = 4,
+    FW_BLE_SCAN_AD_FILTER_MODE = 5,
+};
 
 
 /**
@@ -51,6 +66,31 @@ enum rwnx_platform_addr {
     RWNX_ADDR_SYSTEM,
     RWNX_ADDR_MAX,
 };
+
+typedef struct
+{
+    txpwr_lvl_conf_t txpwr_lvl;
+    txpwr_lvl_conf_v2_t txpwr_lvl_v2;
+    txpwr_lvl_conf_v3_t txpwr_lvl_v3;
+    txpwr_lvl_conf_v4_t txpwr_lvl_v4;
+    txpwr_lvl_adj_conf_t txpwr_lvl_adj;
+    txpwr_loss_conf_t txpwr_loss;
+    txpwr_ofst_conf_t txpwr_ofst;
+    txpwr_ofst2x_conf_t txpwr_ofst2x;
+    txpwr_ofst2x_conf_v2_t txpwr_ofst2x_v2;
+    xtal_cap_conf_t xtal_cap;
+} userconfig_info_t;
+
+extern userconfig_info_t userconfig_info;
+
+typedef enum {
+	REGIONS_SRRC,
+	REGIONS_FCC,
+	REGIONS_ETSI,
+	REGIONS_JP,
+	REGIONS_DEFAULT,
+} Regions_code;
+
 
 struct rwnx_hw;
 
@@ -113,14 +153,60 @@ void rwnx_platform_deinit(struct rwnx_hw *rwnx_hw);
 int rwnx_platform_on(struct rwnx_hw *rwnx_hw, void *config);
 void rwnx_platform_off(struct rwnx_hw *rwnx_hw, void **config);
 
+int is_file_exist(char* name);
 void get_userconfig_txpwr_lvl_in_fdrv(txpwr_lvl_conf_t *txpwr_lvl);
 void get_userconfig_txpwr_lvl_v2_in_fdrv(txpwr_lvl_conf_v2_t *txpwr_lvl_v2);
+void get_userconfig_txpwr_lvl_v3_in_fdrv(txpwr_lvl_conf_v3_t *txpwr_lvl_v3);
+void get_userconfig_txpwr_lvl_v4_in_fdrv(txpwr_lvl_conf_v4_t *txpwr_lvl_v4);
+void get_userconfig_txpwr_lvl_adj_in_fdrv(txpwr_lvl_adj_conf_t *txpwr_lvl_adj);
 void get_userconfig_txpwr_ofst_in_fdrv(txpwr_ofst_conf_t *txpwr_ofst);
+void get_userconfig_txpwr_ofst2x_in_fdrv(txpwr_ofst2x_conf_t *txpwr_ofst2x);
+void get_userconfig_txpwr_ofst2x_v2_in_fdrv(txpwr_ofst2x_conf_v2_t *txpwr_ofst2x_v2);
 void get_userconfig_txpwr_loss(txpwr_loss_conf_t *txpwr_loss);
+void set_txpwr_loss_ofst(s8_l value);
+void rwnx_plat_userconfig_parsing(char *buffer, int size);
+
+uint8_t get_ccode_region(char * ccode);
+u8 get_region_index(char * name);
+
+
+#ifdef CONFIG_POWER_LIMIT
+int8_t rwnx_plat_powerlimit_save(u8_l band, char *channel, u8_l bw, char *limit, char *name);
+void rwnx_plat_powerlimit_parsing(char *buffer, int size, char *cc);
+int8_t get_powerlimit_by_freq(uint8_t band, uint16_t freq, uint8_t r_idx);
+int8_t get_powerlimit_by_chnum(uint8_t chnum, uint8_t r_idx, uint8_t bw);
+#endif
 int rwnx_platform_register_drv(void);
 void rwnx_platform_unregister_drv(void);
 
 extern struct device *rwnx_platform_get_dev(struct rwnx_plat *rwnx_plat);
+int rwnx_plat_bin_fw_upload_2(struct rwnx_hw *rwnx_hw, u32 fw_addr,
+                              char *filename);
+int rwnx_atoi(char *value);
+int rwnx_atoi2(char *value, int c_len);
+void get_userconfig_xtal_cap(xtal_cap_conf_t *xtal_cap);
+
+int rwnx_request_firmware_common(struct rwnx_hw *rwnx_hw, u32** buffer, const char *filename);
+void rwnx_release_firmware_common(u32** buffer);
+void rwnx_plat_userconfig_parsing_8800d80x2(char *buffer, int size);
+
+#define AIC_FW_PATH_MAX 200
+extern char aic_fw_path[AIC_FW_PATH_MAX];
+
+/**
+ * aic_fw_path_append() - append a chip sub-directory to the firmware path
+ *
+ * The firmware lookups all read aic_fw_path as their base directory, so the
+ * chip sub-directory is appended in place. Deliberately not
+ * sprintf(aic_fw_path, "%s/%s", aic_fw_path, subdir): overlapping source and
+ * destination is undefined behaviour (-Wrestrict).
+ */
+static inline void aic_fw_path_append(const char *subdir)
+{
+    size_t off = strlen(aic_fw_path);
+
+    scnprintf(aic_fw_path + off, sizeof(aic_fw_path) - off, "/%s", subdir);
+}
 
 static inline unsigned int rwnx_platform_get_irq(struct rwnx_plat *rwnx_plat)
 {

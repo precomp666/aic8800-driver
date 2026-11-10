@@ -16,38 +16,65 @@
 
 /* USB Device ID */
 #define USB_VENDOR_ID_AIC                0xA69C
-#define USB_VENDOR_ID_AIC_V2             0x368B
-#define USB_VENDOR_ID_TENDA              0x2604
 #define USB_VENDOR_ID_TP                 0x2357
+#define USB_VENDOR_ID_TENDA              0x2604
+#define USB_VENDOR_ID_AIC_V2             0x368B
 #define USB_VENDOR_ID_TP2                0x3625
 #define USB_VENDOR_ID_MERCURY            0x2c4e
 
+#define USB_PRODUCT_ID_TP               0x014e
+#define USB_PRODUCT_ID_MERCURY          0x0114
+#define USB_PRODUCT_ID_MERCURY2         0x0126
+#define USB_PRODUCT_ID_TP2              0x0110
+#define USB_PRODUCT_ID_FAST             0x014f
+
+#define USB_PRODUCT_ID_TENDA            0x001f
+
+/* AIC8800DC under non-AIC vendor IDs; without these 0147/0013 hit the D81
+ * catch-all in chipmatch and 88e5 matches no branch */
+#define USB_PRODUCT_ID_TP_8800DC        0x0147
+#define USB_PRODUCT_ID_TENDA_8800DC     0x0013
+/* UGREEN AX300: MSC installer is a69c:572a, wifi mode re-enumerates as 368b:88e5 */
+#define USB_PRODUCT_ID_AIC8800DC_V2     0x88e5
+
 #ifndef CONFIG_USB_BT
-#define USB_PRODUCT_ID_AIC8800               0x8800
+#define USB_PRODUCT_ID_AIC8800          0x8800
+#define USB_PRODUCT_ID_AIC8801          0x8801
+#define USB_PRODUCT_ID_AIC8800DC        0x88dc
+#define USB_PRODUCT_ID_AIC8800DW        0x88dd
+#define USB_PRODUCT_ID_AIC8800D80       0x8d80
+#define USB_PRODUCT_ID_AIC8800D81       0x8d81
+#define USB_PRODUCT_ID_AIC8800D81X2     0x8d91
+#define USB_PRODUCT_ID_AIC8800D89X2     0x8d99
 #else
-#define USB_PRODUCT_ID_AIC8801				0x8801
-#define USB_PRODUCT_ID_AIC8800DC			0x88dc
-#define USB_PRODUCT_ID_AIC8800DW            0x88dd
-#define USB_PRODUCT_ID_AIC8800FC            0x88df
-#define USB_PRODUCT_ID_TENDA                0x0013
-#define USB_PRODUCT_ID_TENDA_U2             0x0014
-#define USB_PRODUCT_ID_TP                   0x0147
-#define USB_PRODUCT_ID_TP2                  0x0110
-#define USB_PRODUCT_ID_MERCURY              0x0114
-#define USB_PRODUCT_ID_MERCURY2             0x0126
+#define USB_PRODUCT_ID_AIC8801          0x8801
+#define USB_PRODUCT_ID_AIC8800DC        0x88dc
+#define USB_PRODUCT_ID_AIC8800DW        0x88dd
+#define USB_PRODUCT_ID_AIC8800D80       0x8d80
+#define USB_PRODUCT_ID_AIC8800D81       0x8d81
+#define USB_PRODUCT_ID_AIC8800D41       0x8d41
+#define USB_PRODUCT_ID_AIC8800D81X2     0x8d91
+#define USB_PRODUCT_ID_AIC8800D89X2     0x8d99
+#define USB_PRODUCT_ID_AIC8800D83       0x8d83
+#define USB_PRODUCT_ID_AIC8800D84		0x8d84
+#define USB_PRODUCT_ID_AIC8800D85		0x8d85
+#define USB_PRODUCT_ID_AIC8800D88		0x8d88
+#define USB_PRODUCT_ID_AIC8800D8A		0x8d8a
 #endif
 
 enum AICWF_IC{
 	PRODUCT_ID_AIC8801	=	0,
 	PRODUCT_ID_AIC8800DC,
 	PRODUCT_ID_AIC8800DW,
-	PRODUCT_ID_AIC8800D80
+	PRODUCT_ID_AIC8800D81,
+	PRODUCT_ID_AIC8800D81X2,
+	PRODUCT_ID_AIC8800D89X2
 };
 
 
 #define AICWF_USB_RX_URBS               (20)//(200)
 #ifdef CONFIG_USB_MSG_IN_EP
-#define AICWF_USB_MSG_RX_URBS           (50)
+#define AICWF_USB_MSG_RX_URBS           (100)
 #endif
 #ifdef CONFIG_USB_TX_AGGR
 #define TXQLEN                          (2048*4)
@@ -57,11 +84,14 @@ enum AICWF_IC{
 #endif
 #define AICWF_USB_TX_LOW_WATER         (AICWF_USB_TX_URBS/4)//25%
 #define AICWF_USB_TX_HIGH_WATER        (AICWF_USB_TX_LOW_WATER*3)//75%
-#ifdef CONFIG_USB_RX_AGGR
-#define AICWF_USB_MAX_PKT_SIZE          (2048*30)
+#ifdef CONFIG_PLATFORM_HI
+#define AICWF_USB_AGGR_MAX_PKT_SIZE     (2048*1)
 #else
-#define AICWF_USB_MAX_PKT_SIZE          (2048)
+#define AICWF_USB_AGGR_MAX_PKT_SIZE     (2048*10)
 #endif
+#define AICWF_USB_MSG_MAX_PKT_SIZE      (2048)
+#define AICWF_USB_MAX_PKT_SIZE          (2048)
+#define AICWF_USB_MAX_AMSDU_PKT_SIZE    (2048*6)
 #define AICWF_USB_FC_PERSTA_HIGH_WATER		64
 #define AICWF_USB_FC_PERSTA_LOW_WATER		16
 
@@ -145,9 +175,15 @@ struct aic_usb_dev {
 
     int tx_free_count;
     int tx_post_count;
-
+    bool rx_prepare_ready;
+#if 0
     struct aicwf_usb_buf usb_tx_buf[AICWF_USB_TX_URBS];
     struct aicwf_usb_buf usb_rx_buf[AICWF_USB_RX_URBS];
+#else
+    struct aicwf_usb_buf *usb_tx_buf;
+    struct aicwf_usb_buf *usb_rx_buf;
+#endif
+
 #ifdef CONFIG_USB_MSG_IN_EP
 	struct aicwf_usb_buf usb_msg_rx_buf[AICWF_USB_MSG_RX_URBS];
 #endif
@@ -166,9 +202,9 @@ struct aic_usb_dev {
 #ifdef CONFIG_TX_TASKLET//AIDEN tasklet
 	struct tasklet_struct xmit_tasklet;
 #endif
+    unsigned char country_code[2];
 	u16 chipid;
     bool tbusy;
-    unsigned char country_code[2];
 };
 
 extern void aicwf_usb_exit(void);
@@ -182,6 +218,7 @@ int usb_busrx_thread(void *data);
 
 
 extern void aicwf_hostif_ready(void);
+void aicwf_usb_cancel_all_urbs(struct aic_usb_dev *usb_dev);
 
 #endif /* AICWF_USB_SUPPORT */
 #endif /* _AICWF_USB_H_       */

@@ -41,10 +41,8 @@
 #define IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK IEEE80211_HE_MAC_CAP3_MAX_A_AMPDU_LEN_EXP_MASK
 #endif
 
-#if LINUX_VERSION_CODE > KERNEL_VERSION(5, 15, 60)
-#ifndef IEEE80211_MAX_AMPDU_BUF 
+#if LINUX_VERSION_CODE > KERNEL_VERSION(5, 18, 0)
 #define IEEE80211_MAX_AMPDU_BUF IEEE80211_MAX_AMPDU_BUF_HE
-#endif
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
@@ -430,6 +428,62 @@ enum {
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 17, 0)
 typedef __s64 time64_t;
+#endif
+
+/* CFG80211 - link_id parameter added in 6.17 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#define cfg80211_rx_spurious_frame(dev, addr, gfp) \
+    cfg80211_rx_spurious_frame(dev, addr, -1, gfp)
+
+#define cfg80211_rx_unexpected_4addr_frame(dev, addr, gfp) \
+    cfg80211_rx_unexpected_4addr_frame(dev, addr, -1, gfp)
+#endif
+
+/* KERNEL 6.x timer API changes */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+#define from_timer(var, timer, member) \
+    container_of(timer, typeof(*var), member)
+#endif
+
+#ifndef in_irq
+#define in_irq() (in_hardirq() || in_nmi())
+#endif
+
+/* KERNEL 6.x timer API - renamed functions */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+#ifndef del_timer
+#define del_timer(timer) timer_delete(timer)
+#endif
+#ifndef del_timer_sync
+#define del_timer_sync(timer) timer_delete_sync(timer)
+#endif
+#endif
+
+/* KERNEL 7.1+ cfg80211 API changes */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+
+#define cfg80211_new_sta_call(vif, mac_addr, sinfo, gfp) \
+    cfg80211_new_sta(&(vif)->wdev, mac_addr, sinfo, gfp)
+
+#define cfg80211_del_sta_call(vif, mac_addr, gfp) \
+    cfg80211_del_sta(&(vif)->wdev, mac_addr, gfp)
+
+#define mgmt_action_field(mgmt, field) ((mgmt)->u.action.field)
+
+#define mgmt_action_code(mgmt, field) ((mgmt)->u.action.action_code)
+
+#else
+
+#define cfg80211_new_sta_call(vif, mac_addr, sinfo, gfp) \
+    cfg80211_new_sta((vif)->ndev, mac_addr, sinfo, gfp)
+
+#define cfg80211_del_sta_call(vif, mac_addr, gfp) \
+    cfg80211_del_sta((vif)->ndev, mac_addr, gfp)
+
+#define mgmt_action_field(mgmt, field) ((mgmt)->u.action.u.field)
+
+#define mgmt_action_code(mgmt, field) ((mgmt)->u.action.u.field.action_code)
+
 #endif
 
 #endif /* _RWNX_COMPAT_H_ */

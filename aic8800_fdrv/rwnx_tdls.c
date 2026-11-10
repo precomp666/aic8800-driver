@@ -115,24 +115,18 @@ rwnx_prep_tdls_direct(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
 
     switch (action_code) {
     case WLAN_PUB_ACTION_TDLS_DISCOVER_RES:
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
-        {
-            u8 *payload = skb_put(skb, 1 + 4); // category(1) + action(1) + dialog(1) + capab(2)
-            payload[0] = WLAN_CATEGORY_PUBLIC;
-            payload[1] = WLAN_PUB_ACTION_TDLS_DISCOVER_RES;
-            payload[2] = dialog_token;
-            *(__le16 *)(&payload[3]) = cpu_to_le16(rwnx_get_tdls_sta_capab(rwnx_vif, status_code));
-        }
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0))
+        /* action_code moved out of the per-category union on 7.1+, so the
+         * fixed action-frame header is category + action_code + variant. */
+        skb_put(skb, 2 + sizeof(mgmt_action_field(mgmt, tdls_discover_resp)));
 #else
-        skb_put(skb, 1 + sizeof(mgmt->u.action.u.tdls_discover_resp));
-        mgmt->u.action.category = WLAN_CATEGORY_PUBLIC;
-        mgmt->u.action.u.tdls_discover_resp.action_code = WLAN_PUB_ACTION_TDLS_DISCOVER_RES;
-        mgmt->u.action.u.tdls_discover_resp.dialog_token = dialog_token;
-        mgmt->u.action.u.tdls_discover_resp.capability =
-            cpu_to_le16(rwnx_get_tdls_sta_capab(rwnx_vif, status_code));
+        skb_put(skb, 1 + sizeof(mgmt_action_field(mgmt, tdls_discover_resp)));
 #endif
-        
+        mgmt->u.action.category = WLAN_CATEGORY_PUBLIC;
+        mgmt_action_code(mgmt, tdls_discover_resp) = WLAN_PUB_ACTION_TDLS_DISCOVER_RES;
+        mgmt_action_field(mgmt, tdls_discover_resp).dialog_token = dialog_token;
+        mgmt_action_field(mgmt, tdls_discover_resp).capability =
+            cpu_to_le16(rwnx_get_tdls_sta_capab(rwnx_vif, status_code));
         break;
     default:
         return -EINVAL;
@@ -273,9 +267,10 @@ rwnx_add_wmm_info_ie(struct sk_buff *skb, u8 qosinfo)
 static u8 rwnx_ac_from_wmm(int ac)
 {
 	switch (ac) {
-	default:
-		WARN_ON_ONCE(1);
-	case 0:
+    default:
+        WARN_ON_ONCE(1);
+        fallthrough;
+    case 0:
 		return AC_BE;
 	case 1:
 		return AC_BK;
@@ -681,11 +676,9 @@ rwnx_tdls_add_ies(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
     case WLAN_TDLS_SETUP_REQUEST:
     case WLAN_TDLS_SETUP_RESPONSE:
     case WLAN_PUB_ACTION_TDLS_DISCOVER_RES:
-
         if (status_code == 0)
             rwnx_tdls_add_setup_start_ies(rwnx_hw, rwnx_vif, skb, peer, action_code,
                                           initiator, extra_ies, extra_ies_len);
-        
         break;
     case WLAN_TDLS_SETUP_CONFIRM:
         if (status_code == 0)
@@ -758,10 +751,8 @@ rwnx_tdls_send_mgmt_packet_data(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_v
         break;
 
     case WLAN_PUB_ACTION_TDLS_DISCOVER_RES:
-
         ret = rwnx_prep_tdls_direct(rwnx_hw, rwnx_vif, peer, action_code,
                                     dialog_token, status_code, skb);
-        
         break;
 
     default:
@@ -776,7 +767,7 @@ rwnx_tdls_send_mgmt_packet_data(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_v
                       initiator, extra_ies, extra_ies_len, oper_class, chandef);
 
     if (action_code == WLAN_PUB_ACTION_TDLS_DISCOVER_RES) {
-        u64 cookie;
+        u64 cookie = 0;
         #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
         struct cfg80211_mgmt_tx_params params;
 
@@ -810,11 +801,3 @@ fail:
     dev_kfree_skb(skb);
     return ret;
 }
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
-struct aic_tdls_discover_resp {
-    u8 action_code;
-    u8 dialog_token;
-    __le16 capability;
-} __packed;
-#endif
-

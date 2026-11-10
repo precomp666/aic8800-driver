@@ -1,72 +1,78 @@
 CONFIG_AIC_LOADFW_SUPPORT := m
 CONFIG_AIC8800_WLAN_SUPPORT := m
 
-
 obj-$(CONFIG_AIC_LOADFW_SUPPORT)    += aic_load_fw/
 obj-$(CONFIG_AIC8800_WLAN_SUPPORT) += aic8800_fdrv/
 
+########## config option ##########
+export CONFIG_USE_FW_REQUEST = n
+export CONFIG_PREALLOC_RX_SKB = y
+export CONFIG_PREALLOC_TXQ = y
+###################################
 
-# Platform support list
-CONFIG_PLATFORM_ROCKCHIP ?= n
-CONFIG_PLATFORM_ALLWINNER ?= n
-CONFIG_PLATFORM_AMLOGIC ?= n
-CONFIG_PLATFORM_UBUNTU ?= y
-
-ifeq ($(CONFIG_PLATFORM_ROCKCHIP), y)
-#KDIR := /home/yaya/E/Rockchip/3229/Android7/RK3229_ANDROID7.1_v1.01_20170914/rk3229_Android7.1_v1.01_xml0914/kernel
-#ARCH ?= arm
-#CROSS_COMPILE ?= /home/yaya/E/Rockchip/3229/Android7/RK3229_ANDROID7.1_v1.01_20170914/rk3229_Android7.1_v1.01_xml0914/prebuilts/gcc/linux-x86/arm/arm-eabi-4.6/bin/arm-eabi-
-KDIR  := /home/yaya/E/Rockchip/3229/Android9/rk3229_android9.0_box/kernel
-ARCH ?= arm
-CROSS_COMPILE ?= /home/yaya/E/Rockchip/3229/Android9/rk3229_android9.0_box/prebuilts/gcc/linux-x86/arm/gcc-linaro-6.3.1-2017.05-x86_64_arm-linux-gnueabihf/bin/arm-linux-gnueabihf-
-#KDIR  := /home/yaya/E/Rockchip/3399/rk3399-android-10/kernel
-#ARCH ?= arm64
-#CROSS_COMPILE ?= /home/yaya/E/Rockchip/3399/rk3399-android-10/prebuilts/gcc/linux-x86/aarch64/gcc-linaro-6.3.1-2017.05-x86_64_aarch64-linux-gnu/bin/aarch64-linux-gnu-
-ccflags-y += -DANDROID_PLATFORM
-endif
-
-ifeq ($(CONFIG_PLATFORM_ALLWINNER), y)
-KDIR  := /home/yaya/E/Allwinner/R818/R818/AndroidQ/lichee/kernel/linux-4.9
-ARCH ?= arm64
-CROSS_COMPILE ?= /home/yaya/E/Allwinner/R818/R818/AndroidQ/lichee/out/gcc-linaro-5.3.1-2016.05-x86_64_aarch64-linux-gnu/bin/aarch64-linux-gnu-
-ccflags-y += -DANDROID_PLATFORM
-endif
-
-ifeq ($(CONFIG_PLATFORM_AMLOGIC), y)
-ccflags-y += -DANDROID_PLATFORM
-ARCH := arm
-CROSS_COMPILE := /home/yaya/D/Workspace/CyberQuantum/JinHaoYue/amls905x3/SDK/20191101-0tt-asop/android9.0/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin/arm-linux-androidkernel-
-KDIR := /home/yaya/D/Workspace/CyberQuantum/JinHaoYue/amls905x3/SDK/20191101-0tt-asop/android9.0/out/target/product/u202/obj/KERNEL_OBJ/
-
-endif
-
-ifeq ($(CONFIG_PLATFORM_UBUNTU), y)
-KDIR  = /lib/modules/$(shell uname -r)/build
-PWD   = $(shell pwd)
-KVER = $(shell uname -r)
+KDIR  ?= /lib/modules/$(shell uname -r)/build
+PWD   := $(shell pwd)
+KVER  ?= $(shell uname -r)
 MODDESTDIR = /lib/modules/$(KVER)/kernel/drivers/net/wireless/aic8800
 SUBARCH = $(shell uname -m | sed -e s/i.86/i386/ -e s/armv.l/arm/ -e s/aarch64/arm64/ -e s/loongarch64/loongarch/ -e s/loong64/loongarch/)
 ARCH ?= $(SUBARCH)
 CROSS_COMPILE ?=
+
+# Match the compiler/toolchain used to build the target/running kernel
+# Supports both Clang/LLVM (CachyOS) and GCC (vanilla Arch, LTS, Zen)
+MAKEOVERRIDES := $(filter-out LLVM=% LLVM_IAS=%,$(MAKEOVERRIDES))
+_KERN_CLANG := $(shell grep -q CONFIG_CC_IS_CLANG $(KDIR)/.config 2>/dev/null && echo 1)
+_KERN_LLD := $(shell grep -q CONFIG_LLD_VERSION $(KDIR)/.config 2>/dev/null && echo 1)
+_KERN_FLAGS :=
+ifeq ($(_KERN_CLANG),1)
+  _KERN_FLAGS += LLVM=1 LLVM_IAS=1
 endif
 
+MAKEFILE_DIR := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
+FIRMWARE_DEST ?= /lib/firmware
+UDEV_RULES_SRC ?= $(MAKEFILE_DIR)tools/aic.rules
+UDEV_RULES_DEST ?= /etc/udev/rules.d
 
 all: modules
 modules:
-	make -C $(KDIR) M=$(PWD) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) modules
+	$(MAKE) -C $(KDIR) M=$(PWD) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) $(_KERN_FLAGS) modules
 
-install:
+install_firmware:
+	@mkdir -p $(FIRMWARE_DEST)/aic8800DC $(FIRMWARE_DEST)/aic8800D80
+	@if [ -d "$(MAKEFILE_DIR)fw/aic8800DC" ]; then cp -rf $(MAKEFILE_DIR)fw/aic8800DC/* $(FIRMWARE_DEST)/aic8800DC/; fi
+	@if [ -d "$(MAKEFILE_DIR)fw/aic8800D80" ]; then cp -rf $(MAKEFILE_DIR)fw/aic8800D80/* $(FIRMWARE_DEST)/aic8800D80/; fi
+
+install_rules:
+	@if [ -f "$(UDEV_RULES_SRC)" ]; then install -Dm 644 $(UDEV_RULES_SRC) $(UDEV_RULES_DEST)/aic.rules; fi
+	@udevadm trigger 2>/dev/null || true
+	@udevadm control --reload 2>/dev/null || true
+
+install_modules:
 	mkdir -p $(MODDESTDIR)
 	install -p -m 644 aic_load_fw/aic_load_fw.ko  $(MODDESTDIR)/
 	install -p -m 644 aic8800_fdrv/aic8800_fdrv.ko  $(MODDESTDIR)/
 	/sbin/depmod -a ${KVER}
 
-uninstall:
+install: install_firmware install_rules install_modules
+	@echo "All components installed successfully!"
+
+uninstall_firmware:
+	rm -rf $(FIRMWARE_DEST)/aic8800DC $(FIRMWARE_DEST)/aic8800D80
+
+uninstall_rules:
+	rm -f $(UDEV_RULES_DEST)/aic.rules
+
+uninstall_modules:
 	rm -rfv $(MODDESTDIR)/aic_load_fw.ko
 	rm -rfv $(MODDESTDIR)/aic8800_fdrv.ko
 	/sbin/depmod -a ${KVER}
 
+uninstall: uninstall_firmware uninstall_rules uninstall_modules
+	@echo "All components uninstalled successfully!"
+
 clean:
 	cd aic_load_fw/;make clean;cd ..
 	cd aic8800_fdrv/;make clean;cd ..
-	rm -rf modules.order Module.symvers .modules.order.cmd .Module.symvers.cmd .tmp_versions/
+	rm -rf modules.order Module.symvers .modules.order.cmd ..module-common.o.cmd .Module.symvers.cmd .module-common.o .tmp_versions/
+
+.PHONY: modules install install_firmware install_rules install_modules uninstall uninstall_firmware uninstall_rules uninstall_modules clean

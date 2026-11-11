@@ -220,7 +220,9 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
         aicwf_dev_skb_free(usb_buf->skb);
         usb_buf->skb = NULL;
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
-        msleep(100);
+        if (!in_interrupt() && !in_atomic() &&
+            ret != -ENODEV && ret != -ENOENT && ret != -ESHUTDOWN)
+            msleep(100);
 		return ret;
     }
     return 0;

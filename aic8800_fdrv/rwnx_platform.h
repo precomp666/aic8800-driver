@@ -204,6 +204,14 @@ extern char aic_fw_path[AIC_FW_PATH_MAX];
 static inline void aic_fw_path_append(const char *subdir)
 {
     size_t off = strlen(aic_fw_path);
+    size_t sublen = strlen(subdir);
+
+    while (off > 1 && aic_fw_path[off - 1] == '/')
+        aic_fw_path[--off] = '\0';
+
+    if (off > sublen && aic_fw_path[off - sublen - 1] == '/' &&
+        !strcmp(aic_fw_path + off - sublen, subdir))
+        return;
 
     scnprintf(aic_fw_path + off, sizeof(aic_fw_path) - off, "/%s", subdir);
 }

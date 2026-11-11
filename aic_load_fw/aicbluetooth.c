@@ -6,9 +6,9 @@
 #include "md5.h"
 #include "aicbluetooth.h"
 #include "aicwf_debug.h"
-
-#ifdef CONFIG_USE_FW_REQUEST
 #include <linux/firmware.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+#include <linux/kernel_read_file.h>
 #endif
 
 //Parser state
@@ -246,201 +246,188 @@ void aic_bt_platform_deinit(struct aic_usb_dev *usbdev)
 #define MD5(x) x[0],x[1],x[2],x[3],x[4],x[5],x[6],x[7],x[8],x[9],x[10],x[11],x[12],x[13],x[14],x[15]
 #define MD5PINRT "file md5:%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x\r\n"
 
+static const char *aic_bt_fw_rel_path(const char *path)
+{
+	static const char prefix1[] = "/lib/firmware/";
+	static const char prefix2[] = "/usr/lib/firmware/";
+	const char *rel = NULL;
+
+	if (!strncmp(path, prefix1, sizeof(prefix1) - 1))
+		rel = path + sizeof(prefix1) - 1;
+	else if (!strncmp(path, prefix2, sizeof(prefix2) - 1))
+		rel = path + sizeof(prefix2) - 1;
+
+	while (rel && *rel == '/')
+		rel++;
+
+	return (rel && *rel) ? rel : NULL;
+}
+
+static int aic_bt_request_fw_compat(const struct firmware **fw, const char *rel,
+				    struct device *device)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 18, 0)
+	return firmware_request_nowarn(fw, rel, device);
+#else
+	return request_firmware(fw, rel, device);
+#endif
+}
+
 static int aic_load_firmware(u32 ** fw_buf, const char *name, struct device *device)
 {
-
-#ifdef CONFIG_USE_FW_REQUEST
+	void *buffer = NULL;
+	char *path = NULL;
 	const struct firmware *fw = NULL;
-	u32 *dst = NULL;
-	void *buffer=NULL;
-	MD5_CTX md5;
-	unsigned char decrypt[16];
-	int size = 0;
-	int ret = 0;
-
-	AICWFDBG(LOGTRACE, "%s: request firmware = %s \n", __func__ ,name);
-
-
-	ret = request_firmware(&fw, name, NULL);
-	
-	if (ret < 0) {
-		AICWFDBG(LOGERROR, "Load %s fail\n", name);
-		release_firmware(fw);
-		return -1;
-	}
-	
-	size = fw->size;
-	dst = (u32 *)fw->data;
-
-	if (size <= 0) {
-		AICWFDBG(LOGERROR, "wrong size of firmware file\n");
-		release_firmware(fw);
-		return -1;
-	}
-
-
-	buffer = vmalloc(size);
-	memset(buffer, 0, size);
-	memcpy(buffer, dst, size);
-	
-	*fw_buf = buffer;
-
-	MD5Init(&md5);
-	MD5Update(&md5, (unsigned char *)buffer, size);
-	MD5Final(&md5, decrypt);
-	AICWFDBG(LOGINFO, MD5PINRT, MD5(decrypt));
-	
-	release_firmware(fw);
-	
-	return size;
-#else
-    void *buffer=NULL;
-    char *path=NULL;
-    struct file *fp=NULL;
-    int size = 0, len=0;//, i=0;
-    ssize_t rdlen=0;
-    //u32 *src=NULL, *dst = NULL;
+	const char *rel = NULL;
+	int size = 0, len = 0;
 	MD5_CTX md5;
 	unsigned char decrypt[16];
 #if defined(CONFIG_PLATFORM_UBUNTU)
-    struct aicwf_bus *bus_if = dev_get_drvdata(device);
-    struct aic_usb_dev *usb_dev = bus_if->bus_priv.usb;
+	struct aicwf_bus *bus_if = device ? dev_get_drvdata(device) : NULL;
+	struct aic_usb_dev *usb_dev = bus_if ? bus_if->bus_priv.usb : NULL;
 #endif
 
-    /* get the firmware path */
-    path = __getname();
-    if (!path){
-            *fw_buf=NULL;
-            return -1;
-    }
+	path = __getname();
+	if (!path) {
+		*fw_buf = NULL;
+		return -1;
+	}
 
-    if (strlen(aic_fw_path) > 0) {
+	if (strlen(aic_fw_path) > 0) {
 		AICWFDBG(LOGTRACE, "%s: use customer define fw_path\n", __func__);
 		len = snprintf(path, FW_PATH_MAX, "%s/%s", aic_fw_path, name);
-    } else {
-    #if defined(CONFIG_PLATFORM_UBUNTU)
-        if (usb_dev->chipid == PRODUCT_ID_AIC8800) {
-            len = snprintf(path, FW_PATH_MAX, "%s/%s/%s",aic_default_fw_path, "aic8800", name);
-        } else if (usb_dev->chipid == PRODUCT_ID_AIC8800D80) {
-            len = snprintf(path, FW_PATH_MAX, "%s/%s/%s",aic_default_fw_path, "aic8800D80", name);
-        } else if (usb_dev->chipid == PRODUCT_ID_AIC8800D80X2) {
-            len = snprintf(path, FW_PATH_MAX, "%s/%s/%s",aic_default_fw_path, "aic8800D80X2", name);
-        }else {
-            AICWFDBG(LOGERROR, "%s unknown chipid %d\n", __func__, usb_dev->chipid);
-        }
-	#else
-		len = snprintf(path, FW_PATH_MAX, "%s/%s",aic_default_fw_path, name);
-	#endif
-    }
+	} else {
+#if defined(CONFIG_PLATFORM_UBUNTU)
+		if (usb_dev && usb_dev->chipid == PRODUCT_ID_AIC8800) {
+			len = snprintf(path, FW_PATH_MAX, "%s/%s/%s", aic_default_fw_path, "aic8800", name);
+		} else if (usb_dev && usb_dev->chipid == PRODUCT_ID_AIC8800D80) {
+			len = snprintf(path, FW_PATH_MAX, "%s/%s/%s", aic_default_fw_path, "aic8800D80", name);
+		} else if (usb_dev && usb_dev->chipid == PRODUCT_ID_AIC8800D80X2) {
+			len = snprintf(path, FW_PATH_MAX, "%s/%s/%s", aic_default_fw_path, "aic8800D80X2", name);
+		} else {
+			AICWFDBG(LOGERROR, "%s unknown chipid %d\n", __func__, usb_dev ? usb_dev->chipid : -1);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
+#else
+		len = snprintf(path, FW_PATH_MAX, "%s/%s", aic_default_fw_path, name);
+#endif
+	}
 
-    if (len >= FW_PATH_MAX) {
-    	AICWFDBG(LOGERROR, "%s: %s file's path too long\n", __func__, name);
-        *fw_buf=NULL;
-        __putname(path);
-        return -1;
-    }
+	if (len < 0 || len >= FW_PATH_MAX) {
+		AICWFDBG(LOGERROR, "%s: %s file's path too long\n", __func__, name);
+		*fw_buf = NULL;
+		__putname(path);
+		return -1;
+	}
 
-    AICWFDBG(LOGTRACE, "%s :firmware path = %s  \n", __func__ ,path);
+	AICWFDBG(LOGTRACE, "%s :firmware path = %s  \n", __func__, path);
 
+	rel = aic_bt_fw_rel_path(path);
+	if (rel && aic_bt_request_fw_compat(&fw, rel, device) == 0 && fw) {
+		size = fw->size;
+		if (size <= 0) {
+			AICWFDBG(LOGERROR, "wrong size of firmware file\n");
+			release_firmware(fw);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
 
-    /* open the firmware file */
-    fp=filp_open(path, O_RDONLY, 0);
-    if(IS_ERR(fp) || (!fp)){
-            AICWFDBG(LOGERROR, "%s: %s file failed to open\n", __func__, name);
-            if(IS_ERR(fp))
-		AICWFDBG(LOGERROR, "is_Err\n");
-	if((!fp))
-		AICWFDBG(LOGERROR, "null\n");
-	*fw_buf=NULL;
-            __putname(path);
-            fp=NULL;
-            return -1;
-    }
+		buffer = vmalloc(size);
+		if (!buffer) {
+			release_firmware(fw);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
+		memcpy(buffer, fw->data, size);
+		release_firmware(fw);
+		goto out_ok;
+	}
 
-    size = i_size_read(file_inode(fp));
-    if(size<=0){
-            AICWFDBG(LOGERROR, "%s: %s file size invalid %d\n", __func__, name, size);
-            *fw_buf=NULL;
-            __putname(path);
-            filp_close(fp,NULL);
-            fp=NULL;
-            return -1;
-}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+	{
+		size_t fsize = 0;
+		ssize_t kret = kernel_read_file_from_path_initns(
+			path, 0, &buffer, INT_MAX, &fsize, READING_FIRMWARE);
+		if (kret < 0) {
+			AICWFDBG(LOGERROR, "%s: %s file failed to open (%zd)\n", __func__, name, kret);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
+		size = (int)(fsize ? fsize : kret);
+		if (size <= 0) {
+			AICWFDBG(LOGERROR, "%s: %s file size invalid %d\n", __func__, name, size);
+			vfree(buffer);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
+		goto out_ok;
+	}
+#else
+	{
+		struct file *fp = NULL;
+		ssize_t rdlen = 0;
 
-    /* start to read from firmware file */
-    buffer = vmalloc(size);
-    memset(buffer, 0, size);
-    if(!buffer){
-            *fw_buf=NULL;
-            __putname(path);
-            filp_close(fp,NULL);
-            fp=NULL;
-            return -1;
-    }
+		fp = filp_open(path, O_RDONLY, 0);
+		if (IS_ERR_OR_NULL(fp)) {
+			AICWFDBG(LOGERROR, "%s: %s file failed to open\n", __func__, name);
+			*fw_buf = NULL;
+			__putname(path);
+			return -1;
+		}
 
+		size = i_size_read(file_inode(fp));
+		if (size <= 0) {
+			AICWFDBG(LOGERROR, "%s: %s file size invalid %d\n", __func__, name, size);
+			*fw_buf = NULL;
+			__putname(path);
+			filp_close(fp, NULL);
+			return -1;
+		}
 
-    #if LINUX_VERSION_CODE > KERNEL_VERSION(4, 13, 16)
-    rdlen = kernel_read(fp, buffer, size, &fp->f_pos);
-    #else
-    rdlen = kernel_read(fp, fp->f_pos, buffer, size);
-    #endif
+		buffer = vmalloc(size);
+		if (!buffer) {
+			*fw_buf = NULL;
+			__putname(path);
+			filp_close(fp, NULL);
+			return -1;
+		}
 
-    if(size != rdlen){
-            AICWFDBG(LOGERROR, "%s: %s file rdlen invalid %d %d\n", __func__, name, (int)rdlen, size);
-            *fw_buf=NULL;
-            __putname(path);
-            filp_close(fp,NULL);
-            fp=NULL;
-            vfree(buffer);
-            buffer=NULL;
-            return -1;
-    }
-    if(rdlen > 0){
-            fp->f_pos += rdlen;
-            //printk("f_pos=%d\n", (int)fp->f_pos);
-    }
+		#if LINUX_VERSION_CODE > KERNEL_VERSION(4, 13, 16)
+		rdlen = kernel_read(fp, buffer, size, &fp->f_pos);
+		#else
+		rdlen = kernel_read(fp, fp->f_pos, buffer, size);
+		#endif
 
+		if (size != rdlen) {
+			AICWFDBG(LOGERROR, "%s: %s file rdlen invalid %d %d\n", __func__, name, (int)rdlen, size);
+			*fw_buf = NULL;
+			__putname(path);
+			filp_close(fp, NULL);
+			vfree(buffer);
+			return -1;
+		}
 
-#if 0
-   /*start to transform the data format*/
-    src = (u32*)buffer;
-    //printk("malloc dst\n");
-    dst = (u32*)vmalloc(size);
-    memset(dst, 0, size);
-
-    if(!dst){
-            *fw_buf=NULL;
-            __putname(path);
-            filp_close(fp,NULL);
-            fp=NULL;
-            vfree(buffer);
-            buffer=NULL;
-            return -1;
-    }
-
-    for(i=0;i<(size/4);i++){
-            dst[i] = src[i];
-    }
+		filp_close(fp, NULL);
+	}
 #endif
 
-    __putname(path);
-    filp_close(fp,NULL);
-    fp=NULL;
-    //vfree(buffer);
-    //buffer=NULL;
-    //*fw_buf = dst;
+out_ok:
+	__putname(path);
 	*fw_buf = (u32 *)buffer;
 
 	MD5Init(&md5);
-	//MD5Update(&md5, (unsigned char *)dst, size);
 	MD5Update(&md5, (unsigned char *)buffer, size);
 	MD5Final(&md5, decrypt);
 
 	AICWFDBG(LOGINFO, MD5PINRT, MD5(decrypt));
 
-    return size;
-#endif
-
+	return size;
 }
 
 int rwnx_plat_bin_fw_upload_android(struct aic_usb_dev *usbdev, u32 fw_addr,

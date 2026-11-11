@@ -1415,43 +1415,58 @@ static int rwnx_close(struct net_device *dev)
         cfg80211_scan_done(rwnx_hw->scan_request, true);
 #endif
         rwnx_hw->scan_request = NULL;
-		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
-		mdelay(35);//make sure firmware take affect
-		if (ret) {
-			AICWFDBG(LOGERROR, "scanu_cancel fail\n");
-			return ret;
-		}
+#if defined(AICWF_USB_SUPPORT)
+        if (usbdev && usbdev->bus_if->state != BUS_DOWN_ST && usbdev->state != USB_DOWN_ST) {
+#elif defined(AICWF_SDIO_SUPPORT)
+        if (sdiodev && sdiodev->bus_if->state != BUS_DOWN_ST) {
+#else
+        if (1) {
+#endif
+            ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
+            mdelay(35);//make sure firmware take affect
+            if (ret) {
+                AICWFDBG(LOGERROR, "scanu_cancel fail\n");
+            }
+        }
     }
 
 #if defined(AICWF_USB_SUPPORT)
     if (usbdev != NULL) {
-        if (usbdev->bus_if->state != BUS_DOWN_ST && usbdev->state != USB_DOWN_ST)
-			AICWFDBG(LOGINFO, "state: %d %d \r\n", (int)usbdev->bus_if->state, (int)usbdev->state);
+        if (usbdev->bus_if->state != BUS_DOWN_ST && usbdev->state != USB_DOWN_ST) {
+            AICWFDBG(LOGINFO, "state: %d %d \r\n", (int)usbdev->bus_if->state, (int)usbdev->state);
 
-		if(RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_STATION ||
-			RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_P2P_CLIENT){
-			test_counter = waiting_counter;
-			if(atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_CONNECTED){
-				rwnx_set_conn_state(&rwnx_vif->drv_conn_state, RWNX_DRV_STATUS_DISCONNECTING);
-				rwnx_send_sm_disconnect_req(rwnx_hw, rwnx_vif, 3);
-				while (atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING) {
-					AICWFDBG(LOGDEBUG, "%s wifi is disconnecting, waiting 100ms for state to stable\r\n", __func__);
-					msleep(100);
-					test_counter--;
-					if (test_counter ==0)
-						break;
-				}
-			}
-		}
+            if(RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_STATION ||
+                RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_P2P_CLIENT){
+                test_counter = waiting_counter;
+                if(atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_CONNECTED){
+                    rwnx_set_conn_state(&rwnx_vif->drv_conn_state, RWNX_DRV_STATUS_DISCONNECTING);
+                    rwnx_send_sm_disconnect_req(rwnx_hw, rwnx_vif, 3);
+                    while (atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING) {
+                        AICWFDBG(LOGDEBUG, "%s wifi is disconnecting, waiting 100ms for state to stable\r\n", __func__);
+                        msleep(100);
+                        test_counter--;
+                        if (test_counter ==0)
+                            break;
+                    }
+                }
+            }
 #ifdef CONFIG_USE_P2P0
-        if(!rwnx_vif->is_p2p_vif || ( rwnx_vif->is_p2p_vif && rwnx_hw->is_p2p_alive)){
-			if (rwnx_vif->is_p2p_vif)
-				rwnx_hw->is_p2p_alive = 0;
+            if(!rwnx_vif->is_p2p_vif || ( rwnx_vif->is_p2p_vif && rwnx_hw->is_p2p_alive)){
+                if (rwnx_vif->is_p2p_vif)
+                    rwnx_hw->is_p2p_alive = 0;
 #endif
-    		rwnx_send_remove_if(rwnx_hw, rwnx_vif->vif_index, false);
+                rwnx_send_remove_if(rwnx_hw, rwnx_vif->vif_index, false);
 #ifdef CONFIG_USE_P2P0
+            }
+#endif
+        } else {
+            /* Bus already gone: update local driver state cleanly without blocking on FW cmds. */
+#ifdef CONFIG_USE_P2P0
+            if (rwnx_vif->is_p2p_vif)
+                rwnx_hw->is_p2p_alive = 0;
+#endif
+            rwnx_set_conn_state(&rwnx_vif->drv_conn_state, RWNX_DRV_STATUS_DISCONNECTED);
         }
-#endif
 
     }
 #endif
@@ -1621,7 +1636,8 @@ static int rwnx_set_mac_address(struct net_device *dev, void *addr)
 	AICWFDBG(LOGINFO, "%s enter \r\n", __func__);
 
     ret = eth_mac_addr(dev, sa);
-    memcpy(rwnx_vif->wdev.address, dev->dev_addr, 6);
+    if (!ret)
+        memcpy(rwnx_vif->wdev.address, dev->dev_addr, 6);
 
     return ret;
 }
@@ -9013,7 +9029,18 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
 
     RWNX_DBG(RWNX_FN_ENTRY_STR);
 
+#if defined(AICWF_USB_SUPPORT)
+    if (rwnx_hw->usbdev && rwnx_hw->usbdev->bus_if &&
+        rwnx_hw->usbdev->bus_if->state != BUS_DOWN_ST &&
+        rwnx_hw->usbdev->state != USB_DOWN_ST)
+        rwnx_send_set_stack_start_req(rwnx_hw, 0, 0, 0, 0, &set_start_cfm);
+#elif defined(AICWF_SDIO_SUPPORT)
+    if (rwnx_hw->sdiodev && rwnx_hw->sdiodev->bus_if &&
+        rwnx_hw->sdiodev->bus_if->state != BUS_DOWN_ST)
+        rwnx_send_set_stack_start_req(rwnx_hw, 0, 0, 0, 0, &set_start_cfm);
+#else
     rwnx_send_set_stack_start_req(rwnx_hw, 0, 0, 0, 0, &set_start_cfm);
+#endif
 
     rwnx_hw->fwlog_en = 0;
     rwnx_hw->scanning = 0;

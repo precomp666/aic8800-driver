@@ -2,7 +2,7 @@
 
 pkgname=aic8800-dkms
 pkgver=6.4.3.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Universal AIC8800 (D80/DC/DW) Wi-Fi driver supporting custom and vanilla kernels with DKMS"
 arch=('any')
 url="https://github.com/precomp666/aic8800-driver"

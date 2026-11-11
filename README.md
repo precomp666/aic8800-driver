@@ -31,7 +31,9 @@ A universal, out-of-tree Linux driver for **AIC Semiconductor AIC8800** series W
    - Registers with DKMS (`/usr/src/aic8800-<version>/dkms.conf`).
    - Pacman's ALPM hook (`/usr/share/libalpm/hooks/70-dkms-install.hook`) automatically detects when any kernel package is installed or updated and invokes DKMS to rebuild and install the modules (`aic_load_fw.ko` and `aic8800_fdrv.ko`).
 
-4. **Complete Firmware Bundled**:
+4. **Complete Firmware Bundled & Reliable USB Hotplug**:
+   - Uses standard kernel firmware loading (`firmware_request_nowarn` / `init` mount namespace lookup) so USB hotplugging and port-switching in `kworker` context load firmware reliably without `ENOENT` failures.
+   - Enables interface MAC address configuration (`ndo_set_mac_address`) for seamless NetworkManager scan MAC randomization.
    - Includes full firmware images for both `aic8800DC` (including MA14H, 2c4e, 2357, 3625 userconfigs and RF patches) and `aic8800D80`.
    - Includes udev rules for automatic USB mode-switching.
 

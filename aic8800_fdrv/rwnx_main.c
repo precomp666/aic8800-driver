@@ -1185,7 +1185,6 @@ static int rwnx_open(struct net_device *dev)
     struct mm_add_if_cfm add_if_cfm;
     int error = 0;
     int err = 0;
-    u8 rwnx_rx_gain = 0x0E;
 	int waiting_counter = 10;
 
     RWNX_DBG(RWNX_FN_ENTRY_STR);
@@ -1208,12 +1207,7 @@ static int rwnx_open(struct net_device *dev)
        if ((error = rwnx_send_start(rwnx_hw)))
            return error;
 
-       if (rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DC || rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DW) {
-            error = rwnx_send_dbg_mem_mask_write_req(rwnx_hw, 0x4033b300, 0xFF, rwnx_rx_gain);
-            if(error){
-                return error;
-            }
-       }
+       /* Do not force RX gain (0x4033b300 = 0x0E) on 8800DC/8800DW: breaks AP association (status 1) on devices such as MA14H (2c4e:0126). */
 #ifdef CONFIG_COEX
 		if (testmode == 0) {
 			rwnx_send_coex_req(rwnx_hw, 0, 1);

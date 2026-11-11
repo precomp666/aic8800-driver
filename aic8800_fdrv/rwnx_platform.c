@@ -3506,9 +3506,29 @@ int8_t get_powerlimit_by_chnum(uint8_t chnum, uint8_t r_idx, uint8_t bw)
  * rwnx_plat_userconfig_load  ---Load aic_userconfig.txt
  *@filename name of config
 */
+/* Single-interface 8800DC dongles get reclassified as PRODUCT_ID_AIC8800DW in
+ * aicwf_parse_usb(); match their USB IDs so they still load 8800DC userconfig. */
+static bool aic_is_8800dc_usb_userconfig_dev(const struct aic_usb_dev *usbdev)
+{
+	u16 vid, pid;
+
+	if (!usbdev || !usbdev->udev)
+		return false;
+
+	vid = le16_to_cpu(usbdev->udev->descriptor.idVendor);
+	pid = le16_to_cpu(usbdev->udev->descriptor.idProduct);
+
+	return (vid == USB_VENDOR_ID_TP && pid == USB_PRODUCT_ID_TP_8800DC) ||
+	       (vid == USB_VENDOR_ID_MERCURY &&
+		(pid == USB_PRODUCT_ID_MERCURY || pid == USB_PRODUCT_ID_MERCURY2)) ||
+	       (vid == USB_VENDOR_ID_TP2 && pid == USB_PRODUCT_ID_TP2);
+}
+
 static int rwnx_plat_userconfig_load(struct rwnx_hw *rwnx_hw) {
 
-	if(rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DC){
+	if(rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DC ||
+	   (rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DW &&
+	    aic_is_8800dc_usb_userconfig_dev(rwnx_hw->usbdev))){
 		rwnx_plat_userconfig_load_8800dc(rwnx_hw);
         #ifdef CONFIG_POWER_LIMIT
         rwnx_plat_powerlimit_load_8800dcdw(rwnx_hw, PRODUCT_ID_AIC8800DC);

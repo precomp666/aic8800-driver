@@ -33,7 +33,7 @@ A universal, out-of-tree Linux driver for **AIC Semiconductor AIC8800** series W
 
 4. **Complete Firmware Bundled & Reliable USB Hotplug**:
    - Uses standard kernel firmware loading (`firmware_request_nowarn` / `init` mount namespace lookup) so USB hotplugging and port-switching in `kworker` context load firmware reliably without `ENOENT` failures.
-   - Enables interface MAC address configuration (`ndo_set_mac_address`) for seamless NetworkManager scan MAC randomization.
+   - Keeps runtime MAC randomization (`CONFIG_SUPPORT_REALTIME_CHANGE_MAC = n`) disabled so NetworkManager does not tear down and reset the VIF right before association.
    - Includes full firmware images for both `aic8800DC` (including MA14H, 2c4e, 2357, 3625 userconfigs and RF patches) and `aic8800D80`.
    - Includes udev rules for automatic USB mode-switching.
 

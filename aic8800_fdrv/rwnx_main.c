@@ -2665,7 +2665,7 @@ static int rwnx_cfg80211_add_key(struct wiphy *wiphy,
 #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                  int link_id,
 #endif
-                                 u8 key_index, bool pairwise, const u8 *mac_addr,
+                                 u8 key_index, rwnx_key_type_t key_type, const u8 *mac_addr,
                                  struct key_params *params)
 {
     struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
@@ -2737,7 +2737,7 @@ static int rwnx_cfg80211_add_key(struct wiphy *wiphy,
 
     key_flag = false;
     if ((error = rwnx_send_key_add(rwnx_hw, vif->vif_index,
-                                   (sta ? sta->sta_idx : 0xFF), pairwise,
+                                   (sta ? sta->sta_idx : 0xFF), RWNX_KEY_IS_PAIRWISE(key_type),
                                    (u8 *)params->key, params->key_len,
                                    key_index, cipher, &key_add_cfm)))
         return error;
@@ -2770,7 +2770,7 @@ static int rwnx_cfg80211_get_key(struct wiphy *wiphy,
 #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                  int link_id,
 #endif
-                                 u8 key_index, bool pairwise, const u8 *mac_addr,
+                                 u8 key_index, rwnx_key_type_t key_type, const u8 *mac_addr,
                                  void *cookie,
                                  void (*callback)(void *cookie, struct key_params*))
 {
@@ -2783,7 +2783,7 @@ static int rwnx_cfg80211_get_key(struct wiphy *wiphy,
     (void)link_id;
 #endif
     (void)key_index;
-    (void)pairwise;
+    (void)key_type;
     (void)mac_addr;
     (void)cookie;
     (void)callback;
@@ -2806,7 +2806,7 @@ static int rwnx_cfg80211_del_key(struct wiphy *wiphy,
 #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                  int link_id,
 #endif
-                                 u8 key_index, bool pairwise, const u8 *mac_addr)
+                                 u8 key_index, rwnx_key_type_t key_type, const u8 *mac_addr)
 {
     struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0))

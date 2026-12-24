@@ -486,4 +486,13 @@ typedef __s64 time64_t;
 
 #endif
 
+/* 7.4: cfg80211 key ops take an nl80211_key_type instead of "bool pairwise" */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+typedef enum nl80211_key_type rwnx_key_type_t;
+#define RWNX_KEY_IS_PAIRWISE(type) ((type) == NL80211_KEYTYPE_PAIRWISE)
+#else
+typedef bool rwnx_key_type_t;
+#define RWNX_KEY_IS_PAIRWISE(type) (type)
+#endif
+
 #endif /* _RWNX_COMPAT_H_ */

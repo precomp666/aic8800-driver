@@ -2,7 +2,7 @@
 
 pkgname=aic8800-dkms
 pkgver=6.4.3.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Universal AIC8800 (D80/DC/DW) Wi-Fi driver supporting custom and vanilla kernels with DKMS"
 arch=('any')
 url="https://github.com/precomp666/aic8800-driver"
@@ -17,7 +17,6 @@ optdepends=(
 )
 provides=('aic8800' 'aic8800-fdrv-dkms')
 conflicts=('aic8800' 'aic8800-fdrv-dkms')
-install="${pkgname}.install"
 
 package() {
     local dkms_dest="${pkgdir}/usr/src/aic8800-${pkgver}"

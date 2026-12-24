@@ -54,7 +54,7 @@ makepkg -si
 
 This installs:
 - Driver source to `/usr/src/aic8800-6.4.3.1/`
-- DKMS module registered and built for your running kernel
+- DKMS module registered and built for every installed kernel that has its headers installed (by the `dkms` pacman hooks)
 - Firmware to `/usr/lib/firmware/aic8800DC` and `/usr/lib/firmware/aic8800D80`
 - Udev rules to `/usr/lib/udev/rules.d/99-aic-modeswitch.rules`
 
